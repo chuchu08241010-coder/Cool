@@ -822,6 +822,104 @@ async function importBackup(file) {
   }
 }
 
+// ---------- 在线歌词和假名 ----------
+
+const KUROMOJI = 'https://cdn.jsdelivr.net/npm/@sglkc/kuromoji@1.1.0';
+let tokenizer = null;
+
+// 用到时才下载分词器和词典
+function loadTokenizer() {
+  tokenizer ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `${KUROMOJI}/build/kuromoji.js`;
+    script.integrity = 'sha384-5O2PmkcUpqOPmgOsOEOzZu8dgWZbcWFsL+QKfs+kRLQMYDUQy6ZfU7aogirrgQzA';
+    script.crossOrigin = 'anonymous';
+    script.onerror = () => reject(new Error('分词器下载失败'));
+    script.onload = () => window.kuromoji.builder({ dicPath: `${KUROMOJI}/dict/` })
+      .build((error, built) => (error ? reject(new Error('词典下载失败')) : resolve(built)));
+    document.head.append(script);
+  }).catch((e) => {
+    tokenizer = null;
+    throw e;
+  });
+  return tokenizer;
+}
+
+// 每行歌词生成两行：罗马音在前（主文本），带读音的原文在后
+function convertLyrics(text, tk) {
+  return text.split('\n').map((row) => {
+    const [, tag, body] = row.match(/^((?:\[[^\]]*\])*)\s*(.*?)\s*$/);
+    if (!Japanese.isJapanese(body)) return row;
+    const tokens = tk.tokenize(body);
+    const marked = tag + Japanese.annotate(tokens);
+    return tag ? `${tag}${Japanese.toRomaji(tokens)}\n${marked}` : marked;
+  }).join('\n');
+}
+
+async function searchLyrics() {
+  const query = Japanese.searchQuery($('searchText').value);
+  if (!query) return;
+  $('searchStatus').textContent = '搜索中…';
+  $('searchResults').replaceChildren();
+  try {
+    const response = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`);
+    if (!response.ok) throw new Error(`歌词库返回 ${response.status}`);
+    const found = (await response.json()).filter((r) => r.syncedLyrics || r.plainLyrics)
+      .sort((a, b) => Boolean(b.syncedLyrics) - Boolean(a.syncedLyrics)).slice(0, 8);
+    $('searchStatus').textContent = found.length ? '选一个版本，时长要和你的音频接近' : '没有搜到，换个写法试试（日文原名更准）';
+    $('searchResults').replaceChildren(...found.map((r) => {
+      const length = Core.formatTime(r.duration).slice(0, 5);
+      const button = el('button', '', `${r.trackName} · ${r.artistName} · ${length}${r.syncedLyrics ? '' : '（无时间戳）'}`);
+      button.type = 'button';
+      button.onclick = () => pickLyrics(r);
+      return button;
+    }));
+  } catch (e) {
+    $('searchStatus').textContent = `搜索失败：${e.message}`;
+  }
+}
+
+async function pickLyrics(result) {
+  const raw = result.syncedLyrics || result.plainLyrics;
+  $('lyricsTitle').value ||= result.trackName;
+  $('lyricsText').value = raw;
+  $('searchResults').replaceChildren();
+  $('searchStatus').textContent = '生成假名和罗马音…（首次要下载约 17 MB 词典）';
+  try {
+    const converted = convertLyrics(raw, await loadTokenizer());
+    if ($('lyricsText').value === raw) $('lyricsText').value = converted; // 等待期间手动改过就不覆盖
+    $('searchStatus').textContent = '已生成，读音请核对后保存';
+  } catch (e) {
+    $('searchStatus').textContent = `${e.message}，已填入原文，可以直接保存`;
+  }
+}
+
+async function annotateSong() {
+  if (!song) return;
+  const target = song;
+  say('标注假名…（首次要下载约 17 MB 词典）');
+  try {
+    const tk = await loadTokenizer();
+    let changed = 0;
+    const mark = (s) => s.split(' / ').map((part) => {
+      if (!Japanese.needsRuby(part)) return part;
+      changed++;
+      return Japanese.annotate(tk.tokenize(part));
+    }).join(' / ');
+    for (const line of target.lines) {
+      line.text = mark(line.text);
+      line.sub = mark(line.sub);
+    }
+    if (!changed) return say('没有需要标注的汉字');
+    target.updatedAt = Date.now();
+    await dbPut('songs', target);
+    renderLines();
+    say(`已给 ${changed} 处标注假名，读错的可点“编辑”改`);
+  } catch (e) {
+    say(`标注失败：${e.message}`);
+  }
+}
+
 // ---------- 事件 ----------
 
 function onFile(id, handler) {
@@ -835,6 +933,13 @@ function onFile(id, handler) {
 $('songSelect').onchange = (e) => openSong(e.target.value);
 $('newSong').onclick = () => editSongLyrics(true);
 $('helpBtn').onclick = () => $('helpDialog').showModal();
+$('rubyBtn').onclick = annotateSong;
+$('searchBtn').onclick = searchLyrics;
+$('searchText').onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  searchLyrics();
+};
 $('editLyrics').onclick = () => editSongLyrics(false);
 $('deleteSong').onclick = deleteSong;
 $('exportBtn').onclick = exportBackup;
