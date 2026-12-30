@@ -1,0 +1,11 @@
+lyrics/
+*.lrc
+*.mp3
+*.m4a
+*.mp4
+*.flac
+*.wav
+*.ncm
+*.apk
+*_log.txt
+日语歌进度-*.json

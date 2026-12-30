@@ -1,0 +1,71 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, sans-serif;
+  background: #1f2430;
+  color: #e8eaf0;
+}
+
+header, footer { padding: 8px 12px; background: #272d3b; }
+footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); max-height: 55dvh; overflow-y: auto; }
+main { flex: 1; overflow-y: auto; min-height: 0; }
+header, main, footer { width: 100%; max-width: 760px; margin: 0 auto; }
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.row.end { justify-content: flex-end; }
+
+button, .button, select, input, textarea {
+  font: inherit;
+  color: inherit;
+  background: #353d50;
+  border: 1px solid #485169;
+  border-radius: 8px;
+  padding: 7px 12px;
+}
+button, .button, select { cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+.primary { background: #3b6fd8; border-color: #3b6fd8; }
+.danger { color: #ff9d9d; }
+.big { flex: 1; padding: 12px; }
+#recordBtn.recording { background: #c0392b; }
+#markMode.active { background: #3b6fd8; }
+#songSelect { flex: 1; min-width: 120px; }
+#progress { margin-left: auto; font-size: .9em; opacity: .8; }
+audio { width: 100%; height: 36px; }
+#status { min-height: 1.4em; font-size: .9em; color: #ffd479; }
+#empty { padding: 24px; text-align: center; opacity: .7; }
+
+#lines { list-style: none; margin: 0; padding: 8px; }
+#lines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+#lines li.selected { background: #303850; border-color: #3b6fd8; }
+.body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.text { font-size: 1.15em; }
+.sub, .meta { font-size: .85em; opacity: .65; }
+#lines button { padding: 4px 8px; font-size: .85em; }
+.status-1 { color: #ffd479; }
+.status-2 { color: #7ee2a0; }
+
+dialog {
+  width: min(560px, 94vw);
+  color: inherit;
+  background: #272d3b;
+  border: 1px solid #485169;
+  border-radius: 12px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+dialog label:not(.button) { display: block; margin-bottom: 8px; flex: 1; }
+dialog input:not([type=file]), dialog textarea { display: block; width: 100%; margin-top: 4px; }

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f2430">
+  <title>日语歌复读</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="row">
+      <select id="songSelect" aria-label="选择歌曲"></select>
+      <button id="newSong">新建歌曲</button>
+      <button id="exportBtn">导出</button>
+      <label class="button">导入备份<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+    </div>
+    <div id="songTools" class="row">
+      <label class="button">选择音频<input id="audioFile" type="file" accept="audio/*,video/mp4,.mp3,.flac,.m4a,.wav,.ogg,.mp4" hidden></label>
+      <button id="editLyrics">重新导入歌词</button>
+      <button id="markMode">打点</button>
+      <button id="deleteSong" class="danger">删除歌曲</button>
+      <span id="progress"></span>
+    </div>
+    <audio id="audio" controls preload="auto"></audio>
+  </header>
+
+  <main>
+    <p id="empty">还没有歌曲。点“新建歌曲”粘贴歌词，再选择音频文件。</p>
+    <ol id="lines"></ol>
+  </main>
+
+  <footer id="controls">
+    <div id="status" role="status"></div>
+
+    <div id="markBar" hidden>
+      <div class="row">
+        <button id="markStart" class="primary big">标记下一句开始</button>
+        <button id="markEnd" class="big">本句结束</button>
+        <button id="markDone">完成</button>
+      </div>
+    </div>
+
+    <div id="practiceBar">
+      <div class="row">
+        <button id="playBtn" class="primary big">▶ 循环</button>
+        <button id="recordBtn" class="big">● 录音</button>
+        <button id="playRecBtn">听录音</button>
+        <button id="compareBtn">对比</button>
+      </div>
+      <div class="row">
+        <label>次数
+          <select id="count">
+            <option value="0">无限</option><option value="1">1</option><option value="3">3</option>
+            <option value="5">5</option><option value="10">10</option><option value="20">20</option>
+          </select>
+        </label>
+        <label>间隔
+          <select id="gap">
+            <option value="0">无</option><option value="1">1 秒</option><option value="2">2 秒</option>
+            <option value="3">3 秒</option><option value="5">5 秒</option>
+          </select>
+        </label>
+        <label>速度
+          <select id="rate">
+            <option value="0.5">0.5x</option><option value="0.6">0.6x</option><option value="0.7">0.7x</option>
+            <option value="0.8">0.8x</option><option value="0.9">0.9x</option><option value="1">1x</option>
+          </select>
+        </label>
+      </div>
+      <details id="tune">
+        <summary>时间微调</summary>
+        <div class="row">
+          <span>本句开头</span>
+          <button data-tune="start" data-step="-0.1">−0.1</button>
+          <button data-tune="start" data-step="0.1">+0.1</button>
+          <button data-tune="start">设为当前位置</button>
+        </div>
+        <div class="row">
+          <span>本句结尾</span>
+          <button data-tune="end" data-step="-0.1">−0.1</button>
+          <button data-tune="end" data-step="0.1">+0.1</button>
+          <button data-tune="end">设为当前位置</button>
+        </div>
+        <div class="row">
+          <span>整首偏移 <b id="offsetValue">0</b> 秒</span>
+          <button data-tune="offset" data-step="-0.1">−0.1</button>
+          <button data-tune="offset" data-step="0.1">+0.1</button>
+          <button data-tune="offset">本句从当前位置开始</button>
+        </div>
+      </details>
+    </div>
+  </footer>
+
+  <dialog id="lyricsDialog">
+    <form method="dialog">
+      <label>歌名<input id="lyricsTitle" required></label>
+      <label>歌词（LRC，或每行一句的纯文本）
+        <textarea id="lyricsText" rows="12" placeholder="[00:12.30]kimi no na wa&#10;[00:15.80]..."></textarea>
+      </label>
+      <label class="button">从 .lrc / .txt 读取<input id="lyricsFile" type="file" accept=".lrc,.txt,text/plain" hidden></label>
+      <div class="row end">
+        <button value="cancel" formnovalidate>取消</button>
+        <button value="ok" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="lineDialog">
+    <form method="dialog">
+      <label>罗马音<textarea id="lineText" rows="2" required></textarea></label>
+      <label>原文 / 备注<textarea id="lineSub" rows="2"></textarea></label>
+      <div class="row">
+        <label>开始<input id="lineStart" placeholder="00:00.00"></label>
+        <label>结束<input id="lineEnd" placeholder="自动"></label>
+      </div>
+      <div class="row end">
+        <button value="delete" class="danger" formnovalidate>删除本句</button>
+        <button value="insert">保存并在下方插入</button>
+        <button value="cancel" formnovalidate>取消</button>
+        <button value="ok" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
