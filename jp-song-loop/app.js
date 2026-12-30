@@ -801,8 +801,9 @@ async function importPack(file) {
 
 async function importBackup(file) {
   if (!file) return;
-  if ((await file.slice(0, 8).text()) === Core.PACK_MAGIC) return importPack(file);
+  say(`读取 ${file.name}（${(file.size / 1048576).toFixed(1)} MB）…`);
   try {
+    if ((await file.slice(0, 8).text()) === Core.PACK_MAGIC) return await importPack(file);
     const incoming = Core.parseBackup(await file.text());
     let imported = 0;
     for (const item of incoming) {
