@@ -67,5 +67,17 @@ dialog {
   border-radius: 12px;
 }
 dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.check { display: flex; align-items: center; gap: 6px; font-size: .9em; }
+#analysisDialog { width: min(760px, 96vw); }
+#chart { display: block; width: 100%; height: 300px; background: #1f2430; border-radius: 8px; }
+#live { display: block; width: 100%; height: 130px; background: #1f2430; border-radius: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: .8em; opacity: .85; margin-top: 4px; }
+.ref { color: #6ea8ff; }
+.me { color: #ffa94d; }
+#verdict { padding-left: 1.2em; }
+#helpDialog { line-height: 1.6; }
+#helpDialog a { color: #6ea8ff; }
+#helpDialog h3 { margin: 12px 0 4px; font-size: 1em; }
+#helpDialog ul, #helpDialog ol { margin: 4px 0; padding-left: 1.4em; }
 dialog label:not(.button) { display: block; margin-bottom: 8px; flex: 1; }
 dialog input:not([type=file]), dialog textarea { display: block; width: 100%; margin-top: 4px; }

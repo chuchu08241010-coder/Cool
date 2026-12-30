@@ -1,5 +1,5 @@
-const CACHE = 'jp-song-loop-v1';
-const FILES = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'jp-song-loop-v4';
+const FILES = ['./', 'index.html', 'style.css', 'core.js', 'analyze.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));

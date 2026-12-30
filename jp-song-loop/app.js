@@ -12,6 +12,9 @@ let marking = false;
 let marked = null; // 打点时最近标记过开头的句子
 let recorder = null;
 let openingMic = false;
+let analyzeAfter = false;
+let audioBlob = null;
+let reference = null; // 当前歌曲解码后的分析用音频
 
 // ---------- 存储 ----------
 
@@ -144,8 +147,9 @@ async function playRecording(compare) {
   if (!recordings.has(lineId)) return say('这一句还没有录音');
   if (compare && !checkPlayable()) return;
   const mine = session;
-  const blob = await dbGet('recordings', recKey(lineId));
-  if (!blob || mine !== session) return;
+  const saved = await dbGet('recordings', recKey(lineId));
+  if (!saved || mine !== session) return;
+  const blob = saved.blob ?? saved; // 旧版本直接保存 Blob
   URL.revokeObjectURL(recAudio.src);
   recAudio.src = URL.createObjectURL(blob);
   $('playBtn').textContent = '■ 停止';
@@ -168,35 +172,57 @@ async function playRecording(compare) {
 // ---------- 录音 ----------
 
 async function toggleRecord() {
-  if (recorder) return recorder.stop();
+  if (recorder) {
+    stop();
+    analyzeAfter = true;
+    return recorder.stop();
+  }
   if (openingMic || !song?.lines[selected]) return;
   stop();
+  const shadow = $('shadow').checked;
+  if (shadow && !checkPlayable()) return;
   if (!navigator.mediaDevices?.getUserMedia) return say('当前打开方式不能录音，需要 HTTPS 网址或在电脑上打开');
   openingMic = true;
   const key = recKey(song.lines[selected].id);
   const lineId = song.lines[selected].id;
   const songId = song.id;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // 浏览器的降噪和增益会改变歌声，影响分析
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
     const chunks = [];
+    const rate = Number($('rate').value);
+    analyzeAfter = false;
+    say('准备中…');
+    const prepared = await prepareLive();
+    if (song?.lines[selected]?.id !== lineId) {
+      stream.getTracks().forEach((t) => t.stop());
+      return say('');
+    }
     stop(); // 等待麦克风授权时可能又开始了播放
     recorder = new MediaRecorder(stream);
+    const stopLive = startLive(stream, prepared, rate, shadow);
     recorder.ondataavailable = (e) => chunks.push(e.data);
     recorder.onstop = async () => {
       const type = recorder.mimeType;
       recorder = null;
+      stopLive();
       stream.getTracks().forEach((t) => t.stop());
       $('recordBtn').textContent = '● 录音';
       $('recordBtn').classList.remove('recording');
-      await dbPut('recordings', new Blob(chunks, { type }), key);
+      const wanted = analyzeAfter;
+      await dbPut('recordings', { blob: new Blob(chunks, { type }), rate }, key);
       if (song?.id === songId) recordings.add(lineId);
       renderLines();
       say('录音已保存，可点“对比”');
+      if (wanted && song?.lines[selected]?.id === lineId) await showAnalysis();
     };
     recorder.start();
     $('recordBtn').textContent = '■ 结束录音';
     $('recordBtn').classList.add('recording');
     say('正在录音…');
+    if (shadow) recordAlong(recorder);
   } catch (e) {
     recorder = null;
     say(`无法录音：${e.message}`);
@@ -207,6 +233,232 @@ async function toggleRecord() {
 
 function stopRecording() {
   if (recorder?.state === 'recording') recorder.stop();
+}
+
+// 跟唱：原唱放完一遍后自动结束录音
+async function recordAlong(current) {
+  const mine = session;
+  if (!(await playLine()) || mine !== session) return;
+  if (!(await wait(800)) || mine !== session || recorder !== current) return;
+  analyzeAfter = true;
+  current.stop();
+}
+
+// ---------- 实时显示 ----------
+
+// 原音频读不出来时返回 null，照常录音
+async function prepareLive() {
+  if (!(audio.duration > 0)) return null;
+  try {
+    const source = await loadReference();
+    const range = currentRange();
+    const ref = Analyze.extract(source.samples.subarray(
+      Math.round(range.start * Analyze.RATE), Math.round(range.end * Analyze.RATE)));
+    if (!source.clean) ref.pitch = ref.pitch.map(() => NaN);
+    return { range, ref };
+  } catch {
+    return null;
+  }
+}
+
+// 原唱这一句作底图，麦克风的波形和音高随进度叠上去；返回停止函数
+function startLive(stream, prepared, rate, shadow) {
+  const context = new AudioContext();
+  context.resume();
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 8192;
+  context.createMediaStreamSource(stream).connect(analyser);
+  const buffer = new Float32Array(analyser.fftSize);
+
+  const canvas = $('live');
+  canvas.hidden = false;
+  // 画面占了位置，别把正在唱的歌词挤出去
+  document.querySelector('#lines li.selected')?.scrollIntoView({ block: 'nearest' });
+  const scale = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const g = canvas.getContext('2d');
+  g.scale(scale, scale);
+
+  const range = prepared?.range;
+  const duration = (range ? range.end - range.start : 10) + 1;
+  const x = (t) => (t / duration) * width;
+  const notes = (prepared?.ref.pitch.filter((p) => !Number.isNaN(p)) ?? []).sort((a, b) => a - b);
+  const middle = notes[notes.length >> 1];
+  const low = notes.length ? notes[0] - 3 : 45;
+  const high = notes.length ? notes.at(-1) + 3 : 81;
+  const y = (p) => height - 4 - ((Math.min(high, Math.max(low, p)) - low) / (high - low)) * (height * 0.56);
+  const wave = (t, level, step) => {
+    const h = level * height * 0.17;
+    g.fillRect(x(t), height * 0.2 - h, Math.max(2, x(step)), h * 2);
+  };
+  const dot = (t, pitch, thickness) => {
+    if (!Number.isNaN(pitch)) g.fillRect(x(t), y(pitch) - thickness / 2, 3, thickness);
+  };
+
+  const points = [];
+  let peak = -30;
+  const started = performance.now();
+  let request;
+  const draw = () => {
+    let t = (performance.now() - started) / 1000 * rate;
+    // 跟唱时以原唱的播放位置为准
+    if (shadow && range) t = audio.paused ? -1 : audio.currentTime - range.start;
+    if (t >= 0 && t <= duration) {
+      analyser.getFloatTimeDomainData(buffer);
+      const { db, pitch } = Analyze.frame(buffer, context.sampleRate);
+      peak = Math.max(peak, db);
+      // 男声唱女声歌等情况，折到原唱的八度再画
+      const octave = notes.length ? 12 * Math.round((pitch - middle) / 12) : 0;
+      points.push({ t, level: Math.max(0, (db - peak + 40) / 40), pitch: pitch - octave });
+    }
+
+    g.clearRect(0, 0, width, height);
+    g.fillStyle = 'rgba(110,168,255,.45)';
+    prepared?.ref.envelope.forEach((level, i) => wave(i * Analyze.HOP, level, Analyze.HOP));
+    prepared?.ref.pitch.forEach((p, i) => dot(i * Analyze.HOP, p, 9));
+    g.fillStyle = '#ffa94d';
+    points.forEach((point, i) => {
+      g.globalAlpha = 0.6;
+      wave(point.t, point.level, (points[i + 1]?.t ?? point.t) - point.t);
+      g.globalAlpha = 1;
+      dot(point.t, point.pitch, 4);
+    });
+    g.fillStyle = '#fff';
+    if (points.length) g.fillRect(x(points.at(-1).t), 0, 1, height);
+    request = requestAnimationFrame(draw);
+  };
+  draw();
+
+  return () => {
+    cancelAnimationFrame(request);
+    context.close();
+    canvas.hidden = true;
+  };
+}
+
+// ---------- 分析 ----------
+
+async function decode(blob) {
+  const context = new OfflineAudioContext(1, 1, Analyze.RATE);
+  const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+  const mono = new Float32Array(buffer.length);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < mono.length; i++) mono[i] += data[i] / buffer.numberOfChannels;
+  }
+  return mono;
+}
+
+// 有人声音轨时用它做参考，否则用带伴奏的原音频
+async function loadReference() {
+  const id = song.id;
+  if (reference?.id !== id) {
+    const vocals = await dbGet('audio', `${id}/vocals`);
+    reference = { id, clean: !!vocals, samples: await decode(vocals ?? audioBlob) };
+  }
+  return reference;
+}
+
+async function showAnalysis() {
+  if (document.querySelector('dialog[open]') || !checkPlayable()) return;
+  const line = song.lines[selected];
+  if (!recordings.has(line.id)) return say('这一句还没有录音');
+  stop();
+  say('分析中…');
+  try {
+    const saved = await dbGet('recordings', recKey(line.id));
+    const source = await loadReference();
+    const range = currentRange();
+    const refSamples = source.samples.subarray(Math.round(range.start * Analyze.RATE), Math.round(range.end * Analyze.RATE));
+    const mySamples = await decode(saved.blob ?? saved);
+    const rate = saved.rate ?? 1;
+    await new Promise((resolve) => setTimeout(resolve, 30)); // 先让提示显示出来
+    const ref = Analyze.extract(refSamples);
+    const me = Analyze.extract(mySamples, rate);
+    const result = Analyze.compare(ref, me);
+    if (song?.lines[selected] !== line || document.querySelector('dialog[open]')) return say('');
+    const notes = source.clean
+      ? Analyze.describe(result)
+      : ['当前参考音频带伴奏，无法可靠判断节奏和音准，只显示波形。请先导入人声音轨'];
+    // 带伴奏时不显示音高和字头标记，避免误导
+    if (!source.clean) {
+      ref.pitch = ref.pitch.map(() => NaN);
+      result.beats = [];
+    }
+    $('verdict').replaceChildren(...notes.map((text) => el('li', '', text)));
+    $('analysisDialog').returnValue = '';
+    $('analysisDialog').showModal();
+    drawChart({ refSamples, mySamples, rate, ref, me, result });
+    say('');
+  } catch (e) {
+    say(`分析失败：${e.message}`);
+  }
+}
+
+function drawChart({ refSamples, mySamples, rate, ref, me, result }) {
+  const canvas = $('chart');
+  const scale = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const g = canvas.getContext('2d');
+  g.scale(scale, scale);
+
+  const duration = refSamples.length / Analyze.RATE;
+  const delay = result.delay ?? 0;
+  const middle = height * 0.22;
+  const top = height * 0.46;
+  const x = (t) => (t / duration) * width;
+
+  // 录音只按整体延迟平移，局部的快慢保留在图上
+  // 原唱画实心，录音只画轮廓，重合时两者都看得见
+  const wave = (samples, color, offset, speed, outline) => {
+    const loudest = samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0.01);
+    g.fillStyle = color;
+    for (let px = 0; px < width; px++) {
+      const from = Math.round((((px / width) * duration + offset) * Analyze.RATE) / speed);
+      const to = Math.round(((((px + 1) / width) * duration + offset) * Analyze.RATE) / speed);
+      let peak = 0;
+      for (let i = Math.max(0, from); i < Math.min(samples.length, to); i++) peak = Math.max(peak, Math.abs(samples[i]));
+      const h = (peak / loudest) * height * 0.2;
+      if (outline) {
+        g.fillRect(px, middle - h - 1, 1, 2);
+        g.fillRect(px, middle + h - 1, 1, 2);
+      } else {
+        g.fillRect(px, middle - h, 1, h * 2);
+      }
+    }
+  };
+  wave(refSamples, 'rgba(110,168,255,.7)', 0, 1, false);
+  wave(mySamples, '#ffa94d', delay, rate, true);
+
+  const notes = ref.pitch.filter((p) => !Number.isNaN(p)).sort((a, b) => a - b);
+  if (notes.length) {
+    const low = notes[Math.floor(notes.length * 0.02)] - 3;
+    const high = notes[Math.floor(notes.length * 0.98)] + 3;
+    const y = (p) => height - 4 - ((Math.min(high, Math.max(low, p)) - low) / (high - low)) * (height - 8 - top);
+    const curve = (pitch, color, shift, octave, thickness) => {
+      g.fillStyle = color;
+      for (let i = 0; i < ref.pitch.length; i++) {
+        const p = pitch[i + shift] - octave;
+        if (!Number.isNaN(p)) g.fillRect(x(i * Analyze.HOP), y(p) - thickness / 2, Math.max(2, x(Analyze.HOP)), thickness);
+      }
+    };
+    curve(ref.pitch, 'rgba(110,168,255,.65)', 0, 0, 9);
+    curve(me.pitch, '#ffa94d', Math.round(delay / Analyze.HOP), result.pitch?.octave ?? 0, 3);
+  }
+
+  for (const beat of result.beats ?? []) {
+    const late = Math.abs(beat.off) > Analyze.ON_BEAT + 1e-9;
+    g.fillStyle = !beat.sung ? '#777' : late ? '#ff6b6b' : '#7ee2a0';
+    g.fillRect(x(beat.at), height * 0.43, 2, height * 0.05);
+    // 红色横线指向实际唱出的位置
+    if (beat.sung && late) g.fillRect(x(beat.at + Math.min(0, beat.off)), height * 0.455, x(Math.abs(beat.off)), 2);
+  }
 }
 
 // ---------- 打点 ----------
@@ -357,6 +609,8 @@ async function openSong(id) {
   URL.revokeObjectURL(audio.src);
   audio.removeAttribute('src');
   audio.load();
+  audioBlob = null;
+  reference = null;
   say('');
   renderSongs();
   renderLines();
@@ -368,6 +622,7 @@ async function openSong(id) {
   ]);
   if (song?.id !== id) return;
   recordings = new Set(keys.map((k) => k.slice(id.length + 1)));
+  audioBlob = blob ?? null;
   if (blob) audio.src = URL.createObjectURL(blob);
   else say(song.audioName ? `请选择音频文件：${song.audioName}` : '请选择音频文件');
   renderLines();
@@ -464,6 +719,10 @@ async function chooseAudio(file) {
   stop();
   URL.revokeObjectURL(audio.src);
   audio.src = URL.createObjectURL(file);
+  audioBlob = file;
+  reference = null;
+  // 换了音频，旧的人声音轨时间对不上
+  if (target.audioSize && target.audioSize !== file.size) await dbDelete('audio', `${target.id}/vocals`);
   target.audioName = file.name;
   target.audioSize = file.size;
   try {
@@ -476,6 +735,25 @@ async function chooseAudio(file) {
   await save();
 }
 
+async function chooseVocals(file) {
+  if (!file || !song) return;
+  const target = song;
+  if (!audio.src) return say('请先选择这首歌的音频文件');
+  stop();
+  say('读取人声音轨…');
+  try {
+    const samples = await decode(file);
+    const seconds = samples.length / Analyze.RATE;
+    if (Math.abs(seconds - audio.duration) > 1 &&
+        !confirm('人声音轨和原音频长度不一样，时间可能对不上。仍然使用？')) return say('');
+    await dbPut('audio', file, `${target.id}/vocals`);
+    reference = { id: target.id, clean: true, samples };
+    say('人声音轨已保存，之后的分析用它做参考');
+  } catch (e) {
+    say(`无法读取人声音轨：${e.message}`);
+  }
+}
+
 async function deleteSong() {
   if (!confirm(`删除“${song.title}”及其音频、录音和进度？`)) return;
   const { id } = song;
@@ -484,6 +762,7 @@ async function deleteSong() {
   await Promise.all([
     dbDelete('songs', id),
     dbDelete('audio', id),
+    dbDelete('audio', songRange(id)),
     dbDelete('recordings', songRange(id)),
   ]);
   songs = songs.filter((s) => s.id !== id);
@@ -533,6 +812,7 @@ function onFile(id, handler) {
 
 $('songSelect').onchange = (e) => openSong(e.target.value);
 $('newSong').onclick = () => editSongLyrics(true);
+$('helpBtn').onclick = () => $('helpDialog').showModal();
 $('editLyrics').onclick = () => editSongLyrics(false);
 $('deleteSong').onclick = deleteSong;
 $('exportBtn').onclick = exportBackup;
@@ -545,6 +825,17 @@ $('recordBtn').onclick = toggleRecord;
 $('playRecBtn').onclick = () => { stopRecording(); playRecording(false); };
 $('compareBtn').onclick = () => { stopRecording(); playRecording(true); };
 $('rate').onchange = () => { audio.playbackRate = Number($('rate').value); };
+$('analyzeBtn').onclick = () => { stopRecording(); showAnalysis(); };
+$('hearRef').onclick = () => { stop(); if (checkPlayable()) playLine(); };
+$('hearMe').onclick = () => playRecording(false);
+$('analysisDialog').onclose = () => {
+  stop();
+  say('');
+  if ($('analysisDialog').returnValue === 'retry') toggleRecord();
+};
+$('shadow').checked = localStorage.getItem('shadow') === '1';
+$('shadow').onchange = () => localStorage.setItem('shadow', $('shadow').checked ? '1' : '0');
+onFile('vocalsFile', chooseVocals);
 document.querySelectorAll('[data-tune]').forEach((button) => {
   button.onclick = () => tune(button.dataset.tune, button.dataset.step ? Number(button.dataset.step) : null);
 });

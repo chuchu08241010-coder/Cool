@@ -14,11 +14,13 @@
     <div class="row">
       <select id="songSelect" aria-label="选择歌曲"></select>
       <button id="newSong">新建歌曲</button>
+      <button id="helpBtn">使用说明</button>
       <button id="exportBtn">导出</button>
       <label class="button">导入备份<input id="importFile" type="file" accept=".json,application/json" hidden></label>
     </div>
     <div id="songTools" class="row">
       <label class="button">选择音频<input id="audioFile" type="file" accept="audio/*,video/mp4,.mp3,.flac,.m4a,.wav,.ogg,.mp4" hidden></label>
+      <label class="button">导入人声音轨<input id="vocalsFile" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a" hidden></label>
       <button id="editLyrics">重新导入歌词</button>
       <button id="markMode">打点</button>
       <button id="deleteSong" class="danger">删除歌曲</button>
@@ -33,6 +35,7 @@
   </main>
 
   <footer id="controls">
+    <canvas id="live" aria-label="实时波形和音高：蓝色原唱，橙色我的" hidden></canvas>
     <div id="status" role="status"></div>
 
     <div id="markBar" hidden>
@@ -49,7 +52,9 @@
         <button id="recordBtn" class="big">● 录音</button>
         <button id="playRecBtn">听录音</button>
         <button id="compareBtn">对比</button>
+        <button id="analyzeBtn">分析</button>
       </div>
+      <label class="check"><input id="shadow" type="checkbox">录音时同步播放原唱（请戴耳机）</label>
       <div class="row">
         <label>次数
           <select id="count">
@@ -125,7 +130,62 @@
     </form>
   </dialog>
 
+  <dialog id="helpDialog">
+    <form method="dialog">
+      <div class="row end"><button class="primary">关闭</button></div>
+
+      <h3>开始练一首歌</h3>
+      <ol>
+        <li>点“新建歌曲”，粘贴歌词或读取 .lrc 文件。</li>
+        <li>点“选择音频”，支持 mp3、flac、m4a、wav 和录屏 mp4。网易云的 .ncm 是加密格式，用不了。</li>
+        <li>纯文本歌词先点“打点”，每句开唱时按“标记下一句开始”（或回车）。</li>
+        <li>点任意一句开始循环，可调次数、间隔和速度。</li>
+      </ol>
+
+      <h3>歌词对不上</h3>
+      <ul>
+        <li>整首早了或晚了：点中第一句，用播放条停在开唱处，展开“时间微调”，点“本句从当前位置开始”。</li>
+        <li>单句句首或句尾被切掉：在“时间微调”里调本句开头、结尾。</li>
+      </ul>
+
+      <h3>跟唱和录音</h3>
+      <ul>
+        <li>点中一句，点“● 录音”。勾选“录音时同步播放原唱”时<b>请戴耳机</b>，原唱放完自动结束。</li>
+        <li>录音时实时显示波形和音高：蓝色是原唱，橙色是你。</li>
+        <li>录完自动分析节奏和音准，也可以点“分析”重看。“对比”会交替播放原唱和你的录音。</li>
+        <li>每句只保留最近一次录音。</li>
+      </ul>
+
+      <h3>人声音轨</h3>
+      <p>实时音高和节奏、音准打分需要纯人声作参考，否则只能看波形。每首歌在电脑上分离一次（方法见<a href="https://github.com/chuchu08241010-coder/Cool/tree/main/jp-song-loop#readme" target="_blank" rel="noopener">项目说明</a>），再点“导入人声音轨”。</p>
+
+      <h3>进度和备份</h3>
+      <ul>
+        <li>点歌词右侧的按钮切换“未练 / 在练 / 掌握”。</li>
+        <li>数据只存在本机浏览器里。“导出”可把歌词和进度带到另一台设备，音频和录音不在备份里。</li>
+      </ul>
+
+      <h3>电脑快捷键</h3>
+      <p>空格：循环/停止　↑↓：换句　R：录音　C：对比</p>
+    </form>
+  </dialog>
+
+  <dialog id="analysisDialog">
+    <form method="dialog">
+      <canvas id="chart" aria-label="原唱与录音的波形、音高叠加图"></canvas>
+      <div class="legend"><span class="ref">■ 原唱</span><span class="me">■ 我的</span><span>上：波形（原唱实心，我的为轮廓）　下：音高　竖线：字头（绿准红偏）</span></div>
+      <ul id="verdict"></ul>
+      <div class="row end">
+        <button type="button" id="hearRef">听原唱</button>
+        <button type="button" id="hearMe">听我的</button>
+        <button value="retry">重录</button>
+        <button value="ok" class="primary">关闭</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="core.js"></script>
+  <script src="analyze.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 lyrics/
+__pycache__/
 *.lrc
 *.mp3
 *.m4a
