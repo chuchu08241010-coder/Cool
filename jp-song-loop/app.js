@@ -779,8 +779,29 @@ function exportBackup() {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
+async function importPack(file) {
+  try {
+    say('导入歌曲包…');
+    const pack = await Core.parsePack(file);
+    const { id } = pack.song;
+    await dbPut('audio', pack.audio, id);
+    if (pack.vocals) await dbPut('audio', pack.vocals, `${id}/vocals`);
+    // 已经有这首歌时保留本机的进度和时间微调，只补音频
+    if (!songs.some((s) => s.id === id)) {
+      await dbPut('songs', pack.song);
+      songs.push(pack.song);
+    }
+    navigator.storage?.persist?.();
+    await openSong(id);
+    say('歌曲包已导入');
+  } catch (e) {
+    say(`导入失败：${e.message}`);
+  }
+}
+
 async function importBackup(file) {
   if (!file) return;
+  if ((await file.slice(0, 8).text()) === Core.PACK_MAGIC) return importPack(file);
   try {
     const incoming = Core.parseBackup(await file.text());
     let imported = 0;

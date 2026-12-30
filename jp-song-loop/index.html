@@ -16,7 +16,7 @@
       <button id="newSong">新建歌曲</button>
       <button id="helpBtn">使用说明</button>
       <button id="exportBtn">导出</button>
-      <label class="button">导入备份<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+      <label class="button">导入备份/歌曲包<input id="importFile" type="file" hidden></label>
     </div>
     <div id="songTools" class="row">
       <label class="button">选择音频<input id="audioFile" type="file" accept="audio/*,video/mp4,.mp3,.flac,.m4a,.wav,.ogg,.mp4" hidden></label>
@@ -135,6 +135,7 @@
       <div class="row end"><button class="primary">关闭</button></div>
 
       <h3>开始练一首歌</h3>
+      <p>有歌曲包（.jpsong）时，直接点“导入备份/歌曲包”即可，不用做下面的步骤。</p>
       <ol>
         <li>点“新建歌曲”，粘贴歌词或读取 .lrc 文件。</li>
         <li>点“选择音频”，支持 mp3、flac、m4a、wav 和录屏 mp4。网易云的 .ncm 是加密格式，用不了。</li>

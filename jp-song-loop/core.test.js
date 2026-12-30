@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseLyrics, parseTime, formatTime, lineRange, carryOver, parseBackup } = require('./core.js');
+const { parseLyrics, parseTime, formatTime, lineRange, carryOver, parseBackup, buildPack, parsePack } = require('./core.js');
 
 test('LRC: merges same-time lines with romaji first, blank tag ends a line', () => {
   const lines = parseLyrics('[ti:x]\n[00:01.00]君の名は\n[00:05.00]\n[00:08.50][00:20.00]la la\n[00:01.00]kimi no na wa');
@@ -40,6 +40,20 @@ test('re-import keeps progress, and timing when the new text has none', () => {
   const [b, c] = carryOver(old, parseLyrics('b\nc'));
   assert.deepStrictEqual([b.id, b.status, b.start], [old[1].id, 2, 4]);
   assert.strictEqual(c.status, 0);
+});
+
+test('song pack round-trips and rejects a truncated file', async () => {
+  const song = { id: 'pack-1', title: 'x', lines: parseLyrics('[00:01.00]a') };
+  const pack = buildPack(song, [
+    { key: 'audio', blob: new Blob(['abc'], { type: 'audio/wav' }) },
+    { key: 'vocals', blob: new Blob(['de']) },
+  ]);
+  const read = await parsePack(pack);
+  assert.deepStrictEqual(
+    [read.song.lines[0].text, read.audio.type, await read.audio.text(), await read.vocals.text()],
+    ['a', 'audio/wav', 'abc', 'de'],
+  );
+  await assert.rejects(parsePack(pack.slice(0, pack.size - 1)));
 });
 
 test('backup validation', () => {

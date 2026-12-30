@@ -133,7 +133,37 @@
     });
   }
 
-  const api = { newId, round, makeLine, formatTime, parseTime, parseLyrics, lineRange, carryOver, parseBackup };
+  // 歌曲包：标记 + 头长度 + JSON 头 + 依次排列的音频文件，供自己的设备之间一次导入
+  const PACK_MAGIC = 'JPSONG1\n';
+
+  function buildPack(song, files) {
+    const header = new TextEncoder().encode(JSON.stringify({
+      song,
+      files: files.map(({ key, blob }) => ({ key, type: blob.type, size: blob.size })),
+    }));
+    const length = new Uint8Array(4);
+    new DataView(length.buffer).setUint32(0, header.length, true);
+    return new Blob([PACK_MAGIC, length, header, ...files.map((f) => f.blob)]);
+  }
+
+  async function parsePack(pack) {
+    const broken = new Error('歌曲包不完整，请重新传一次');
+    if ((await pack.slice(0, 8).text()) !== PACK_MAGIC) throw new Error('不是歌曲包');
+    let at = 12;
+    const size = new DataView(await pack.slice(8, at).arrayBuffer()).getUint32(0, true);
+    const header = JSON.parse(await pack.slice(at, at + size).text());
+    at += size;
+    const [song] = parseBackup(JSON.stringify({ app: 'jp-song-loop', songs: [header.song] }));
+    const files = {};
+    for (const file of header.files) {
+      files[file.key] = pack.slice(at, at + file.size, file.type);
+      at += file.size;
+    }
+    if (at !== pack.size || !files.audio) throw broken;
+    return { song, audio: files.audio, vocals: files.vocals ?? null };
+  }
+
+  const api = { newId, round, makeLine, formatTime, parseTime, parseLyrics, lineRange, carryOver, parseBackup, PACK_MAGIC, buildPack, parsePack };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

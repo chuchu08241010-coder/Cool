@@ -1,4 +1,4 @@
-const CACHE = 'jp-song-loop-v4';
+const CACHE = 'jp-song-loop-v5';
 const FILES = ['./', 'index.html', 'style.css', 'core.js', 'analyze.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {

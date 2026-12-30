@@ -7,6 +7,7 @@ __pycache__/
 *.flac
 *.wav
 *.ncm
+*.jpsong
 *.apk
 *_log.txt
 日语歌进度-*.json
